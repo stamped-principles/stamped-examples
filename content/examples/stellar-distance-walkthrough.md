@@ -902,5 +902,5 @@ Not every project needs every step, but knowing the spectrum makes it easier to 
 
 ## Continue with Pixi and DataLad
 
-[Reusing the Gaia analysis with Pixi and DataLad]({{< ref "examples/pixi-stellar-distance-walkthrough" >}}) starts from this completed project.
-It brings task execution and environment selection into one configuration, then explores what to reuse, rerun, and record when changing the sample or dependencies.
+[Extending the Gaia analysis with Pixi and DataLad]({{< ref "examples/pixi-stellar-distance-walkthrough" >}}) starts from this completed project.
+It brings task execution and environment selection into one configuration, then adds measurement uncertainties and records a new figure with DataLad.

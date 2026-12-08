@@ -6,7 +6,7 @@ dependencies = ["requests"]
 
 [tool.pixi.workspace]
 channels = ["conda-forge"]
-platforms = [{ platform = "linux-64", glibc = "2.34" }, { platform = "osx-arm64", macos = "14.0" }]
+platforms = [{ subdir = "linux-64", glibc = "2.34" }, { subdir = "osx-arm64", macos = "14.0" }]
 
 [tool.pixi.dependencies]
 git = "*"

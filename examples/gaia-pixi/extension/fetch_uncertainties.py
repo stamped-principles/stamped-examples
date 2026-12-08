@@ -18,7 +18,7 @@ def fetch(baseline, output):
         raise ValueError("Expected Gaia source IDs")
     session = requests.Session()
     session.mount("https://", HTTPAdapter(max_retries=Retry(
-        total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504],
+        total=3, backoff_factor=5, status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET"],
     )))
     response = session.get(

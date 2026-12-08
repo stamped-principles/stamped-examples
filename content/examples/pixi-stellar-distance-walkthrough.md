@@ -127,9 +127,16 @@ pixi run acquire
 
 This queries the archive and records its response in `raw/gaia_uncertainties.csv`.
 
-We now have a saved response to use in the remaining steps.
-A collaborator starting from our completed analysis can reuse this response, or run `acquire` to record a new query.
-Recording and sharing the acquired measurements lets collaborators inspect the data underlying a result and choose explicitly when to request a new snapshot.
+If the archive is unavailable or returns HTTP 429, reuse the response saved on the completed analysis branch you cloned above.
+Run these commands from `gaia-extension` on your `my-analysis` branch.
+
+```sh
+pixi run git restore --source=examples/pixi-stellar-distance-walkthrough/full-build/analysis \
+  -- raw/gaia_uncertainties.csv
+pixi run datalad save -m "data: reuse recorded Gaia response" raw/gaia_uncertainties.csv
+```
+
+DataLad saves the CSV in your branch so the next step can use it as a tracked input.
 
 {{< step-link step="3" text="Research object with the recorded Gaia response" >}}
 
@@ -216,8 +223,6 @@ Here are those declarations:
 {{< file-code path="examples/gaia-pixi/pyproject.toml" section="project" lang="toml" >}} {{< file-code path="examples/gaia-pixi/pyproject.toml" section="tool.pixi.dependencies" lang="toml" >}} {{< file-code path="examples/gaia-pixi/pyproject.toml" section="tool.pixi.pypi-dependencies" lang="toml" >}}
 
 The `analysis` environment adds NumPy and SciPy; `plotting` adds NumPy and Matplotlib.
-The empty `features = []` list for `default` means it adds no named features to that shared base.
-Pixi includes the default feature in each of these environments implicitly.
 
 {{< file-code path="examples/gaia-pixi/pyproject.toml" section="tool.pixi.environments" lang="toml" >}}
 
@@ -313,7 +318,7 @@ git clone --recurse-submodules "$source_repo" "$clone_dir/project"
     test ! -e figures/distance_comparison.png
     test -z "$(git log --format=%s --grep='DATALAD RUNCMD')"
     # Reuse the recorded response for this offline reproduction check.
-    git restore --source="$completed_revision" -- raw/gaia_uncertainties.csv
+    pixi run git restore --source="$completed_revision" -- raw/gaia_uncertainties.csv
     pixi run datalad save -m "data: reuse recorded Gaia response" raw/gaia_uncertainties.csv
     pixi run baseline
     pixi run estimate
@@ -337,6 +342,9 @@ git clone --recurse-submodules "$source_repo" "$clone_dir/plotting-only"
     pixi run figure
     test ! -d .pixi/envs/analysis
     test ! -d .pixi/envs/default
+    pixi run --environment plotting python code/plot_distances.py \
+      output/distance_intervals.csv figures/exploratory_comparison
+    cmp figures/distance_comparison.png figures/exploratory_comparison.png
     cmp "$source_repo/output/distance_intervals.csv" output/distance_intervals.csv
     if cmp -s "$source_repo/figures/distance_comparison.png" figures/distance_comparison.png; then
         exit 1
