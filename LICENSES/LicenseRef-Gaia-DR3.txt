@@ -1,0 +1,5 @@
+Gaia data are distributed by ESA/Gaia/DPAC under Creative Commons Attribution-NonCommercial 3.0 IGO.
+
+Gaia data licence: https://www.cosmos.esa.int/web/gaia-users/license
+Licence text: https://creativecommons.org/licenses/by-nc/3.0/igo/legalcode
+Gaia DR3 credit and citation instructions: https://gea.esac.esa.int/archive/documentation/GDR3/Miscellaneous/sec_credit_and_citation_instructions/

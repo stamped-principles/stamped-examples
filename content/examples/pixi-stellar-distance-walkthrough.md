@@ -48,6 +48,7 @@ This is STAMPED Modularity: we build a new analysis from an existing research ob
 ```text
 inputs/gaia/       original Gaia research object, pinned to a commit
 code/             acquisition, uncertainty analysis, plotting, validation
+snapshots/        saved uncertainty measurements for the original sample
 raw/              acquired uncertainty measurements
 output/           reproduced distances, interval table, summary
 figures/          reported figure
@@ -66,6 +67,7 @@ We can immediately repeat the original calculation:
 # pragma: timeout 900
 # pragma: materialize analysis
 # pragma: source examples/gaia-pixi
+# pragma: source examples/gaia-archive
 # pragma: submodule examples/gaia-pixi/gaia
 set -eu
 source_bundle="$PWD/examples/gaia-pixi"
@@ -125,18 +127,9 @@ The Pixi task shows the command that DataLad will record, together with its inpu
 pixi run acquire
 ```
 
-This queries the archive and records its response in `raw/gaia_uncertainties.csv`.
-
-If the archive is unavailable or returns HTTP 429, reuse the response saved on the completed analysis branch you cloned above.
-Run these commands from `gaia-extension` on your `my-analysis` branch.
-
-```sh
-pixi run git restore --source=examples/pixi-stellar-distance-walkthrough/full-build/analysis \
-  -- raw/gaia_uncertainties.csv
-pixi run datalad save -m "data: reuse recorded Gaia response" raw/gaia_uncertainties.csv
-```
-
-DataLad saves the CSV in your branch so the next step can use it as a tracked input.
+The task queries Gaia and checks the response against the saved DR3 snapshot for these 100 stars.
+If the archive is unavailable or returns HTTP 429, the task reports that it is using the snapshot and continues with the same command.
+DataLad records the acquisition and saves the resulting CSV in `raw/gaia_uncertainties.csv`.
 
 {{< step-link step="3" text="Research object with the recorded Gaia response" >}}
 

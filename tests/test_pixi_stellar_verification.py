@@ -4,11 +4,13 @@ from pathlib import Path
 import runpy
 import subprocess
 import tomllib
+from urllib.error import HTTPError
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "examples/gaia-pixi"
+ARCHIVE = ROOT / "examples/gaia-archive"
 
 
 def test_prepare_pins_reusable_input_and_public_url(tmp_path):
@@ -24,6 +26,10 @@ def test_prepare_pins_reusable_input_and_public_url(tmp_path):
     assert url == "https://github.com/stamped-principles/stamped-examples.git"
     provenance = json.loads((output / "source.json").read_text())
     assert provenance["gaia_commit"] == before
+    assert "../gaia-archive/gaia_archive.py" in provenance["source_sha256"]
+    assert "../gaia-archive/gaia_uncertainties.csv" in provenance["source_sha256"]
+    assert (output / "code/gaia_archive.py").read_bytes() == (ARCHIVE / "gaia_archive.py").read_bytes()
+    assert (output / "snapshots/gaia_uncertainties.csv").read_bytes() == (ARCHIVE / "gaia_uncertainties.csv").read_bytes()
     assert (output / "pixi.lock").read_bytes() == (BUNDLE / "pixi.lock").read_bytes()
     assert not (output / "raw/gaia_uncertainties.csv").exists()
     assert (output / "inputs/gaia/Makefile").is_file()
@@ -45,3 +51,65 @@ def test_records_expose_scripts_arguments_and_environment():
         assert f"-i {script}" in command
         assert "-i pyproject.toml -i pixi.lock" in command
         assert "-o " in command
+
+
+def test_acquisition_declares_archive_inputs():
+    pixi = tomllib.loads((BUNDLE / "pyproject.toml").read_text())["tool"]["pixi"]
+    command = pixi["tasks"]["acquire"]["cmd"]
+    assert "-i code/gaia_archive.py" in command
+    assert "-i snapshots/gaia_uncertainties.csv" in command
+    assert "--snapshot snapshots/gaia_uncertainties.csv" in command
+
+
+@pytest.fixture
+def archive_snapshot(tmp_path):
+    query_csv = runpy.run_path(str(ARCHIVE / "gaia_archive.py"))["query_csv"]
+    snapshot = tmp_path / "sample.csv"
+    snapshot.write_text("source_id,parallax\n1,12.50\n2,13.5\n")
+    return query_csv, snapshot
+
+
+def test_archive_verifies_live_measurements_by_source_id(archive_snapshot, monkeypatch):
+    query_csv, snapshot = archive_snapshot
+    monkeypatch.setitem(query_csv.__globals__, "_download",
+                        lambda *_: "source_id,parallax\n2,13.50\n1,12.5\n")
+    assert query_csv("SELECT", snapshot) == snapshot.read_text()
+
+
+@pytest.mark.parametrize("response", [
+    "source_id,parallax\n1,12.60\n2,13.5\n",
+    "source_id,parallax\n1,12.50\n3,13.5\n",
+    "source_id,parallax_error\n1,12.50\n2,13.5\n",
+    "source_id,parallax\n1,12.50\n1,13.5\n",
+    "SERVICE ERROR",
+])
+def test_archive_rejects_changed_or_malformed_live_measurements(archive_snapshot, monkeypatch, response):
+    query_csv, snapshot = archive_snapshot
+    monkeypatch.setitem(query_csv.__globals__, "_download", lambda *_: response)
+    with pytest.raises(ValueError, match="Gaia"):
+        query_csv("SELECT", snapshot)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_archive_uses_snapshot_when_service_refuses_query(archive_snapshot, monkeypatch, capsys, status):
+    query_csv, snapshot = archive_snapshot
+
+    def refuse(url, timeout):
+        raise HTTPError(url, status, "Unavailable", {}, None)
+
+    monkeypatch.setitem(query_csv.__globals__, "urlopen", refuse)
+    assert query_csv("SELECT", snapshot) == snapshot.read_text()
+    assert f"HTTP {status}" in capsys.readouterr().err
+    with pytest.raises(query_csv.__globals__["GaiaUnavailable"]):
+        query_csv("SELECT")
+
+
+def test_archive_does_not_fall_back_on_a_bad_query(archive_snapshot, monkeypatch):
+    query_csv, snapshot = archive_snapshot
+
+    def bad_request(url, timeout):
+        raise HTTPError(url, 400, "Bad query", {}, None)
+
+    monkeypatch.setitem(query_csv.__globals__, "urlopen", bad_request)
+    with pytest.raises(HTTPError):
+        query_csv("SELECT", snapshot)
