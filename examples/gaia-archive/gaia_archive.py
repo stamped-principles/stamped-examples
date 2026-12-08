@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 
 TAP_URL = "https://gea.esac.esa.int/tap-server/tap/sync"
-TIMEOUT = 10
+TIMEOUT = 30
 UNAVAILABLE = {429, 500, 502, 503, 504}
 
 
