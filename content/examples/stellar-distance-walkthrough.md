@@ -110,7 +110,9 @@ git commit -m "Initial analysis: compute stellar distances"
 
 We start with one analysis script that fetches parallax measurements for 100 nearby stars, computes distances, and writes a CSV.
 A small shared helper checks the live Gaia measurements against a saved DR3 snapshot.
-If Gaia is unavailable, the helper reports that it is using the snapshot and the analysis continues. {{< snippet id="compute-everything" lang="python" lines="1-2,8-15,20-23" >}}
+If Gaia is unavailable, the helper reports that it is using the snapshot and the analysis continues.
+
+{{< snippet id="compute-everything" lang="python" lines="1-2,8-15,20-23" >}}
 
 The above is abbreviated. To follow along, see the {{< step-link step="1" text="full project at this step" >}}.
 
@@ -258,6 +260,7 @@ This also addresses a Self-containment concern.
 Our analysis depends on an external network resource (the Gaia TAP API), which means it could break if the API changes or goes offline.
 The run record names the query script and the snapshot it checks.
 Once the command saves the CSV, the remaining analysis can use it without querying the archive.
+
 `datalad run` works on plain git repositories. No special initialization required.
 It creates a normal git commit whose message includes a machine-readable run record (the command, inputs, and outputs), so `git log` still tells the whole story.
 
