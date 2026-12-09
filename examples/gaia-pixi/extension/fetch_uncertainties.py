@@ -7,11 +7,17 @@ from pathlib import Path
 
 import requests
 
-from gaia_archive import query_csv
+from gaia_archive import TIMEOUT, query_csv
 
 
 FIELDS = ["source_id", "parallax", "parallax_error", "distance_gspphot",
           "distance_gspphot_lower", "distance_gspphot_upper"]
+
+
+def read_url(url):
+    response = requests.get(url, timeout=TIMEOUT)
+    response.raise_for_status()
+    return response.text
 
 
 def fetch(baseline, output, snapshot=None):
@@ -23,7 +29,7 @@ def fetch(baseline, output, snapshot=None):
         f"SELECT {', '.join(FIELDS)} FROM gaiadr3.gaia_source "
         f"WHERE source_id IN ({','.join(ids)})"
     )
-    data = query_csv(query, snapshot, request=requests.get)
+    data = query_csv(query, snapshot, get=read_url)
     reader = csv.DictReader(io.StringIO(data))
     rows = list(reader)
     if set(reader.fieldnames or []) != set(FIELDS):

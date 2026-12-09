@@ -1,0 +1,12 @@
+version = 1
+
+[[annotations]]
+path = [
+  "snapshots/*.csv",
+  "gaia_nearby.csv",
+  "raw/gaia_nearby.csv",
+  "raw/gaia_uncertainties.csv",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "ESA/Gaia/DPAC"
+SPDX-License-Identifier = "LicenseRef-Gaia-DR3"

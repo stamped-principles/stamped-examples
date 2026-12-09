@@ -68,6 +68,7 @@ We can immediately repeat the original calculation:
 # pragma: materialize analysis
 # pragma: source examples/gaia-pixi
 # pragma: source examples/gaia-archive
+# pragma: source LICENSES/LicenseRef-Gaia-DR3.txt
 # pragma: submodule examples/gaia-pixi/gaia
 set -eu
 source_bundle="$PWD/examples/gaia-pixi"
@@ -127,9 +128,9 @@ The Pixi task shows the command that DataLad will record, together with its inpu
 pixi run acquire
 ```
 
-The task queries Gaia and checks the response against the saved DR3 snapshot for these 100 stars.
-If the archive is unavailable or returns HTTP 429, the task reports that it is using the snapshot and continues with the same command.
-DataLad records the acquisition and saves the resulting CSV in `raw/gaia_uncertainties.csv`.
+The prepared project includes a DR3 snapshot from an earlier run for these 100 stars.
+The task checks those saved measurements against a live Gaia response and reports when it has to skip that check because Gaia is unavailable.
+In either case, DataLad records the snapshot as an input and saves the measurements in `raw/gaia_uncertainties.csv`.
 
 {{< step-link step="3" text="Research object with the recorded Gaia response" >}}
 
