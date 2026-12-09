@@ -16,7 +16,7 @@ python3 prepare-project.py --output analysis
 ```
 
 The resulting project's README describes its tasks and scientific methods.
-Preparation supplies code and software specifications; the recorded acquisition task obtains the uncertainty measurements.
+Preparation supplies code, software specifications, and an uncertainty snapshot for the original sample.
 The small outputs are tracked in Git using DataLad's no-annex mode, so this project does not need git-annex.
 
 From the documentation repository root, use the shared test entry points:
@@ -26,7 +26,8 @@ tox -e snippets -- content/examples/pixi-stellar-distance-walkthrough.md tests/t
 tox -e hugo
 ```
 
-The walkthrough test includes live Gaia acquisition, with bounded retries for transient connection and server failures.
+The walkthrough first tries a live Gaia query and checks the measurements against the pinned snapshot.
+It reports when it uses the snapshot because the archive is unavailable.
 Its fresh-clone checks reuse the saved response and test numerical reproduction, plotting, and replay.
 Numerical validation allows relative differences up to `1e-9`; the original four-decimal baseline table remains byte-exact.
 The lock targets Linux x86-64 and macOS ARM64; resolving a platform's dependencies does not substitute for running tests there.

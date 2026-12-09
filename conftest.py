@@ -94,6 +94,18 @@ def evaluate_shell_script(example):
         os.unlink(path)
 
 
+def pytest_runtest_logreport(report):
+    if (
+        report.when != "call"
+        or not report.nodeid.startswith("content/examples/")
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+    ):
+        return
+    for line in report.capstderr.splitlines():
+        if line.startswith("Gaia archive unavailable ("):
+            print("\n::warning::" + line.replace("%", "%25"))
+
+
 pytest_collect_file = Sybil(
     parsers=[shell_script_parser],
     patterns=["content/examples/*.md"],

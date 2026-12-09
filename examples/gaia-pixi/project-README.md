@@ -25,13 +25,14 @@ pixi run figure
 ```
 
 Pixi prepares the environment for each step from `pyproject.toml` and `pixi.lock`.
-The `baseline`, `estimate`, and `figure` tasks record their explicit Python commands and file dependencies with DataLad.
+The `baseline`, `acquire`, `estimate`, and `figure` tasks record their explicit Python commands and file dependencies with DataLad.
 Configure your Git name and email before recording new work.
 The small tables and figures are tracked directly in Git; this example uses DataLad's no-annex mode.
 
 The completed `analysis` branch includes the recorded response in `raw/gaia_uncertainties.csv` and the resulting tables and figure.
 When reproducing those saved results, omit `acquire` and use the included response.
-Running `acquire` again queries Gaia DR3 and records a new response for the original source IDs.
+Running `acquire` again queries Gaia DR3 and checks the measurements against `snapshots/gaia_uncertainties.csv`.
+If Gaia is unavailable, it reports that it is using the snapshot and records the same measurements.
 
 DataLad embeds each execution record in its commit message (`--sidecar no`).
 Use `--sidecar yes` if you prefer a separate tracked record file and a shorter commit message.

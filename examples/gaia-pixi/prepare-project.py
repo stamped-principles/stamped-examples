@@ -7,6 +7,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+from os.path import relpath
 import shutil
 import subprocess
 
@@ -17,6 +18,7 @@ def git(*args, cwd):
 
 def prepare(source, output):
     bundle = Path(__file__).resolve().parent
+    archive = bundle.parent / "gaia-archive"
     source, output = source.resolve(), output.resolve()
     if output.exists():
         raise SystemExit(f"{output} already exists; choose a new --output directory")
@@ -41,15 +43,27 @@ def prepare(source, output):
     shutil.copy2(bundle / "project-README.md", output / "README.md")
     shutil.copytree(bundle / "extension", output / "code",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copy2(archive / "gaia_archive.py", output / "code")
+    (output / "snapshots").mkdir()
+    shutil.copy2(archive / "gaia_uncertainties.csv", output / "snapshots")
+    shutil.copy2(archive / "pixi-snapshots.md", output / "snapshots/README.md")
+    shutil.copy2(archive / "project-reuse.toml", output / "REUSE.toml")
+    licence = parent / "LICENSES/LicenseRef-Gaia-DR3.txt"
+    (output / "LICENSES").mkdir()
+    shutil.copy2(licence, output / "LICENSES")
     (output / ".gitignore").write_text(".pixi/\n__pycache__/\n")
     files = [bundle / "prepare-project.py", bundle / "pyproject.toml", bundle / "pixi.lock",
-             bundle / "project-README.md", *sorted((bundle / "extension").glob("*.py"))]
+             bundle / "project-README.md", *sorted((bundle / "extension").glob("*.py")),
+             archive / "gaia_archive.py", archive / "gaia_uncertainties.csv",
+             archive / "pixi-snapshots.md", archive / "project-reuse.toml", licence]
     provenance = {
         "source_commit": git("rev-parse", "HEAD", cwd=parent),
-        "source_dirty": bool(git("status", "--porcelain", "--", str(bundle.relative_to(parent)), cwd=parent)),
+        "source_dirty": bool(git("status", "--porcelain", "--", str(bundle.relative_to(parent)),
+                                 str(archive.relative_to(parent)), str(licence.relative_to(parent)),
+                                 cwd=parent)),
         "gaia_commit": revision,
         "gaia_url": url,
-        "source_sha256": {str(p.relative_to(bundle)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
+        "source_sha256": {relpath(p, bundle): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
     }
     (output / "source.json").write_text(json.dumps(provenance, indent=2) + "\n")
     git("add", ".", cwd=output)

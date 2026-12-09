@@ -38,10 +38,10 @@ cmd = """mkdir -p output && datalad run --explicit --sidecar no -m 'feat: reprod
 [tool.pixi.tasks.acquire]
 description = "Query Gaia DR3 for errors and comparison intervals for the original stars"
 cmd = """datalad run --explicit --sidecar no -m 'feat: acquire Gaia uncertainty measurements' \
-  -i inputs/gaia/raw/gaia_nearby.csv -i code/fetch_uncertainties.py \
-  -i pyproject.toml -i pixi.lock -o raw/gaia_uncertainties.csv \
+  -i inputs/gaia/raw/gaia_nearby.csv -i code/fetch_uncertainties.py -i code/gaia_archive.py \
+  -i pyproject.toml -i pixi.lock -i snapshots/gaia_uncertainties.csv -o raw/gaia_uncertainties.csv \
   -- pixi run --environment default --locked -- python code/fetch_uncertainties.py \
-  inputs/gaia/raw/gaia_nearby.csv raw/gaia_uncertainties.csv"""
+  inputs/gaia/raw/gaia_nearby.csv raw/gaia_uncertainties.csv --snapshot snapshots/gaia_uncertainties.csv"""
 
 [tool.pixi.feature.analysis.tasks.estimate]
 description = "Propagate parallax errors and record the interval table"

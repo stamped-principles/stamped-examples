@@ -19,14 +19,18 @@ params:
 #!/bin/sh
 # pragma: testrun full-build
 # pragma: render hidden
-# pragma: requires sh git python3 curl make
+# pragma: requires sh git python3 make
 # pragma: timeout 600
 # pragma: materialize stellar-distance
+# pragma: source examples/gaia-archive
+# pragma: source LICENSES/LicenseRef-Gaia-DR3.txt
 
 set -eux
 PS4='> '
 
 # Random temp dir for containment and security (no deterministic paths under /tmp)
+gaia_bundle="$PWD/examples/gaia-archive"
+gaia_license="$PWD/LICENSES/LicenseRef-Gaia-DR3.txt"
 cd "$(mktemp -d "${TMPDIR:-/tmp}/stellar-XXXXXXX")"
 
 # Build venv — tools needed by later steps
@@ -66,6 +70,13 @@ git init stellar-distance
 cd stellar-distance
 git config user.email "demo@example.com"
 git config user.name "Demo User"
+cp "$gaia_bundle/gaia_archive.py" .
+mkdir snapshots LICENSES
+cp "$gaia_bundle/gaia_nearby.csv" "$gaia_bundle/reference_distances.csv" snapshots/
+cp "$gaia_bundle/original-snapshots.md" snapshots/README.md
+cp "$gaia_bundle/project-reuse.toml" REUSE.toml
+cp "$gaia_license" LICENSES/
+printf '.venv/\n__pycache__/\n' > .gitignore
 
 # snippet: compute-everything
 cat > compute_everything.py <<'PYEOF'
@@ -74,10 +85,8 @@ cat > compute_everything.py <<'PYEOF'
 
 import csv
 import io
-import urllib.request
-import urllib.parse
+from gaia_archive import query_csv
 
-GAIA_TAP_URL = "https://gea.esac.esa.int/tap-server/tap/sync"
 QUERY = (
     "SELECT TOP 100 source_id, parallax "
     "FROM gaiadr3.gaia_source "
@@ -85,15 +94,7 @@ QUERY = (
     "ORDER BY parallax DESC"
 )
 
-params = urllib.parse.urlencode({
-    "REQUEST": "doQuery",
-    "LANG": "ADQL",
-    "FORMAT": "csv",
-    "QUERY": QUERY,
-})
-
-with urllib.request.urlopen(f"{GAIA_TAP_URL}?{params}") as resp:
-    raw = resp.read().decode()
+raw = query_csv(QUERY, "snapshots/gaia_nearby.csv")
 
 reader = csv.DictReader(io.StringIO(raw))
 with open("distances.csv", "w", newline="") as f:
@@ -108,15 +109,17 @@ PYEOF
 # /snippet
 
 python3 compute_everything.py
-git add compute_everything.py distances.csv
+git add compute_everything.py distances.csv gaia_archive.py snapshots/ LICENSES/ REUSE.toml .gitignore
 git commit -m "Initial analysis: compute stellar distances"
 ```
 
-We start with a single Python script that does everything: queries the Gaia TAP API, fetches parallax measurements for 100 nearby stars, computes distances, and writes a CSV.
+We start with one analysis script that fetches parallax measurements for 100 nearby stars, computes distances, and writes a CSV.
+A shared helper checks the live Gaia measurements against a DR3 snapshot from an earlier run.
+The script uses the saved values after the check and reports when it has to use them without a live response.
 
-{{< snippet id="compute-everything" lang="python" lines="1-2,9-15,31-32" >}}
+{{< snippet id="compute-everything" lang="python" lines="1-2,6,8-15,20-23" >}}
 
-The above is abbreviated. To follow along, see the {{< step-link step="1" text="full project at this step" >}}.
+To follow along, get `gaia_archive.py` and `snapshots/` from the {{< step-link step="1" text="Step 1 project" >}}.
 
 When we run `python3 compute_everything.py`, we get a `distances.csv` with 100 rows.
 Proxima Centauri shows up at ~1.30 parsecs. Looks right!
@@ -132,7 +135,9 @@ That makes all subsequent steps low-risk.
 ```
 stellar-distance/
 ├── compute_everything.py
-└── distances.csv
+├── distances.csv
+├── gaia_archive.py
+└── snapshots/
 ```
 
 This is where most analyses live forever, and that's fine for exploration.
@@ -155,10 +160,7 @@ cat > fetch_data.py <<'PYEOF'
 """Fetch nearby star parallax data from Gaia DR3 via TAP query."""
 
 import sys
-import urllib.parse
-import urllib.request
-
-GAIA_TAP_URL = "https://gea.esac.esa.int/tap-server/tap/sync"
+from gaia_archive import nearby_snapshot, query_csv
 
 QUERY = """\
 SELECT TOP {limit}
@@ -176,14 +178,8 @@ def fetch(output_path, limit=100, min_parallax=10, max_error_ratio=0.1):
         min_parallax=min_parallax,
         max_error_ratio=max_error_ratio,
     )
-    params = urllib.parse.urlencode({
-        "REQUEST": "doQuery",
-        "LANG": "ADQL",
-        "FORMAT": "csv",
-        "QUERY": query,
-    })
-    with urllib.request.urlopen(f"{GAIA_TAP_URL}?{params}") as resp:
-        data = resp.read().decode()
+    snapshot = nearby_snapshot(limit, min_parallax, max_error_ratio)
+    data = query_csv(query, snapshot)
 
     with open(output_path, "w") as f:
         f.write(data)
@@ -239,7 +235,7 @@ git commit -m "Split into fetch and compute scripts"
 The monolithic script does two things (fetch and compute) and there's no way to re-run one without the other.
 We split it into two scripts: `fetch_data.py` to retrieve data from Gaia, and `compute_distances.py` to calculate distances from that data.
 
-{{< snippet id="fetch-data" lang="python" lines="1-2,20,35-36" >}}
+{{< snippet id="fetch-data" lang="python" lines="1-2,5,17,23-24,26-27" >}}
 
 {{< snippet id="compute-distances" lang="python" lines="1-2,8,16-17" >}}
 
@@ -250,7 +246,9 @@ Now we do something important: instead of just running `fetch_data.py`, we wrap 
 ```sh
 # pragma: testrun full-build
 datalad run \
-  --message "Fetch 100 nearest stars from Gaia DR3" \
+  --message "Acquire parallax measurements for 100 stars" \
+  --input fetch_data.py --input gaia_archive.py \
+  --input snapshots/gaia_nearby.csv \
   --output gaia_nearby.csv \
   python3 fetch_data.py gaia_nearby.csv
 ```
@@ -263,10 +261,10 @@ datalad run \
 This records exactly what command produced the data, creating a machine-readable provenance record in the commit message.
 The data is no longer just "a CSV that appeared somehow." It has a documented origin that anyone can inspect and replay with `datalad rerun`.
 
-This also addresses a Self-containment concern.
-Our analysis depends on an external network resource (the Gaia TAP API), which means it could break if the API changes or goes offline.
-Once we've fetched the data with `datalad run`, we have our own versioned copy.
-The API is still the authoritative source, but we're no longer silently dependent on it. The provenance record documents where the data came from, and the committed CSV means the analysis can proceed offline.
+The project already contains the snapshot from Step 1.
+The run record names it as an input alongside the query script and helper.
+When Gaia responds, the live request verifies that saved data.
+The command writes the snapshot to `gaia_nearby.csv` in either case so the downstream analysis uses the same input.
 
 `datalad run` works on plain git repositories. No special initialization required.
 It creates a normal git commit whose message includes a machine-readable run record (the command, inputs, and outputs), so `git log` still tells the whole story.
@@ -275,10 +273,12 @@ It creates a normal git commit whose message includes a machine-readable run rec
 stellar-distance/
 ├── compute_distances.py
 ├── fetch_data.py
+├── gaia_archive.py
+├── snapshots/
 └── gaia_nearby.csv
 ```
 
-**Advances**: T (programmatic provenance), S (versioned local copy of external data), A (provenance is re-executable)
+**Advances**: T (programmatic provenance), A (provenance is re-executable)
 
 ### 3. Organize into directories
 
@@ -290,7 +290,7 @@ git add distances.csv
 git commit -m "Compute distances from fetched data"
 
 mkdir -p code raw output
-git mv fetch_data.py code/
+git mv fetch_data.py gaia_archive.py code/
 git mv compute_distances.py code/
 git mv gaia_nearby.csv raw/
 git mv distances.csv output/
@@ -303,7 +303,9 @@ We create `code/`, `raw/`, and `output/` directories, and move each file to wher
 stellar-distance/
 ├── code/
 │   ├── fetch_data.py
-│   └── compute_distances.py
+│   ├── compute_distances.py
+│   └── gaia_archive.py
+├── snapshots/
 ├── raw/
 │   └── gaia_nearby.csv
 └── output/
@@ -367,7 +369,8 @@ cat > README.md <<'README'
 Compute distances to nearby stars using parallax measurements from the
 [Gaia DR3](https://www.cosmos.esa.int/web/gaia/dr3) catalog.
 
-**Input**: Gaia source IDs and parallax (milliarcseconds), fetched via TAP query.
+**Input**: Gaia source IDs and parallax (milliarcseconds).
+The live query is checked against the DR3 snapshot in `snapshots/`, which is used if the archive is unavailable.
 **Output**: Source IDs and computed distances (parsecs).
 **Method**: `distance_pc = 1000 / parallax_mas`
 
@@ -419,7 +422,10 @@ MAKE
 # /snippet
 
 # Update README: replace manual commands with 'make'
-sed -i '/^    python3 code\/fetch_data\.py/,/^    python3 code\/compute_distances\.py/c\    make' README.md
+sed -i.bak '/^    python3 code\/fetch_data\.py/,/^    python3 code\/compute_distances\.py/c\
+    make
+' README.md
+rm README.md.bak
 
 git add Makefile README.md
 git commit -m "Add Makefile encoding the full pipeline"
@@ -448,24 +454,34 @@ Now `make` is the single command to reproduce everything. We update the README a
 mkdir -p test
 
 # snippet: fetch-reference
-cat > test/fetch_reference_distances.sh <<'TESTSH'
-#!/bin/sh
-# Fetch GSP-Phot reference distances for the exact stars we computed
-set -eu
+cat > code/fetch_reference_distances.py <<'PYEOF'
+"""Fetch GSP-Phot reference distances for the exact stars we computed."""
 
-ids=$(tail -n +2 output/distances.csv | cut -d, -f1 | paste -sd,)
+import csv
+from pathlib import Path
+from gaia_archive import query_csv
 
-curl -s -o test/reference_distances.csv \
-  --data-urlencode "REQUEST=doQuery" \
-  --data-urlencode "LANG=ADQL" \
-  --data-urlencode "FORMAT=csv" \
-  --data-urlencode "QUERY=SELECT source_id, distance_gspphot FROM gaiadr3.gaia_source WHERE source_id IN ($ids) AND distance_gspphot IS NOT NULL" \
-  "https://gea.esac.esa.int/tap-server/tap/sync"
 
-echo "Fetched $(tail -n +2 test/reference_distances.csv | wc -l) reference distances"
-TESTSH
+def source_ids(path):
+    with path.open() as stream:
+        return {row["source_id"] for row in csv.DictReader(stream)}
+
+
+ids = source_ids(Path("output/distances.csv"))
+if not ids or any(not source_id.isascii() or not source_id.isdecimal() for source_id in ids):
+    raise ValueError("Expected Gaia source IDs")
+sample = source_ids(Path("snapshots/gaia_nearby.csv"))
+snapshot = "snapshots/reference_distances.csv" if ids == sample else None
+query = (
+    "SELECT source_id, distance_gspphot FROM gaiadr3.gaia_source "
+    f"WHERE source_id IN ({','.join(sorted(ids))}) AND distance_gspphot IS NOT NULL"
+)
+data = query_csv(query, snapshot)
+Path("test/reference_distances.csv").write_text(data, encoding="utf-8")
+count = len(data.splitlines()) - 1
+print(f"Fetched {count} reference distances")
+PYEOF
 # /snippet
-chmod +x test/fetch_reference_distances.sh
 
 # snippet: verify-distances
 cat > test/verify_distances.py <<'PYEOF'
@@ -520,13 +536,11 @@ PYEOF
 # /snippet
 
 # Add test target to Makefile
-sed -i 's/^\.PHONY: all clean/.PHONY: all test clean/' Makefile
-printf '\ntest: output/distances.csv\n\t./test/fetch_reference_distances.sh\n\tpython3 test/verify_distances.py\n' >> Makefile
+sed -i.bak 's/^\.PHONY: all clean/.PHONY: all test clean/' Makefile
+rm Makefile.bak
+printf '\ntest: output/distances.csv\n\tpython3 code/fetch_reference_distances.py\n\tpython3 test/verify_distances.py\n' >> Makefile
 
-cat > .gitignore <<'GI'
-.venv/
-test/reference_distances.csv
-GI
+printf '%s\n' test/reference_distances.csv >> .gitignore
 
 # Append Verify section to README
 cat >> README.md <<'README'
@@ -536,7 +550,7 @@ cat >> README.md <<'README'
     make test
 README
 
-git add test/ Makefile .gitignore README.md
+git add code/fetch_reference_distances.py test/ Makefile .gitignore README.md
 git commit -m "Add verification test against Gaia GSP-Phot reference distances"
 
 make test
@@ -568,13 +582,15 @@ Our simple one-line formula actually covers more stars than the pipeline does.
 stellar-distance/
 ├── code/
 │   ├── fetch_data.py
-│   └── compute_distances.py
+│   ├── compute_distances.py
+│   ├── fetch_reference_distances.py
+│   └── gaia_archive.py
+├── snapshots/
 ├── raw/
 │   └── gaia_nearby.csv
 ├── output/
 │   └── distances.csv
 ├── test/
-│   ├── fetch_reference_distances.sh
 │   └── verify_distances.py
 ├── .gitignore
 ├── Makefile
@@ -595,8 +611,7 @@ cat > code/fetch_data.py <<'PYEOF'
 
 import requests
 import sys
-
-GAIA_TAP_URL = "https://gea.esac.esa.int/tap-server/tap/sync"
+from gaia_archive import TIMEOUT, nearby_snapshot, query_csv
 
 QUERY = """\
 SELECT TOP {limit}
@@ -608,24 +623,25 @@ ORDER BY parallax DESC
 """
 
 
+def read_url(url):
+    response = requests.get(url, timeout=TIMEOUT)
+    response.raise_for_status()
+    return response.text
+
+
 def fetch(output_path, limit=100, min_parallax=10, max_error_ratio=0.1):
     query = QUERY.format(
         limit=limit,
         min_parallax=min_parallax,
         max_error_ratio=max_error_ratio,
     )
-    resp = requests.get(GAIA_TAP_URL, params={
-        "REQUEST": "doQuery",
-        "LANG": "ADQL",
-        "FORMAT": "csv",
-        "QUERY": query,
-    })
-    resp.raise_for_status()
+    snapshot = nearby_snapshot(limit, min_parallax, max_error_ratio)
+    data = query_csv(query, snapshot, get=read_url)
 
     with open(output_path, "w") as f:
-        f.write(resp.text)
+        f.write(data)
 
-    n_stars = resp.text.count("\n") - 1
+    n_stars = data.count("\n") - 1
     print(f"Fetched {n_stars} stars -> {output_path}")
 
 
@@ -651,7 +667,7 @@ TOML
 Until now the scripts used only Python's standard library (urllib, csv), so there was nothing to declare.
 To demonstrate how dependencies are handled, we rewrite the fetch script to use `requests`:
 
-{{< snippet id="fetch-data-requests" lang="python" lines="1-5,19,25-31" >}}
+{{< snippet id="fetch-data-requests" lang="python" lines="1-6,18-22,24,30-31" >}}
 
 Without declaring the dependency, a fresh machine fails with `ModuleNotFoundError`. This is a Portability failure that only surfaces when someone else tries to run the code.
 
@@ -704,8 +720,10 @@ PS4='> '
 
 repo_url="${1:?Usage: $0 <repo-url-or-path>}"
 
-cd "$(mktemp -d "${TMPDIR:-/tmp}/stellar-XXXXXXX")"
-echo "Working in: $(pwd)"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/stellar-XXXXXXX")
+trap 'rm -rf "$scratch"' 0
+cd "$scratch"
+echo "Working in: $scratch"
 
 git clone "$repo_url" stellar-distance
 cd stellar-distance
@@ -725,9 +743,10 @@ chmod +x test/reproduce_from_scratch.sh
 
 git add test/reproduce_from_scratch.sh
 git commit -m "Add ephemeral reproduction script"
+test/reproduce_from_scratch.sh "$PWD"
 ```
 
-We write `test/reproduce_from_scratch.sh`, a script that clones the repository into a fresh temp directory, creates a virtual environment, installs dependencies, runs the pipeline, and runs the tests:
+We write `test/reproduce_from_scratch.sh`, a script that clones the repository into a fresh temp directory, creates a virtual environment, installs dependencies, recomputes distances from the tracked parallax CSV, and runs the tests.
 
 {{< snippet id="reproduce" lang="sh" >}}
 
@@ -760,13 +779,15 @@ For long-term persistence the next step would be depositing on Zenodo or Softwar
 stellar-distance/
 ├── code/
 │   ├── fetch_data.py
-│   └── compute_distances.py
+│   ├── compute_distances.py
+│   ├── fetch_reference_distances.py
+│   └── gaia_archive.py
+├── snapshots/
 ├── raw/
 │   └── gaia_nearby.csv
 ├── output/
 │   └── distances.csv
 ├── test/
-│   ├── fetch_reference_distances.sh
 │   ├── verify_distances.py
 │   └── reproduce_from_scratch.sh
 ├── .gitignore
@@ -807,7 +828,8 @@ This re-executes every recorded command in order.
 But `datalad rerun` really shines when something changes.
 
 Say we want to expand our sample from 100 to 200 stars.
-We update the query parameters in `fetch_data.py`, then re-run just the fetch:
+We update the query parameters in `fetch_data.py`, then re-run just the fetch.
+The saved snapshot covers the original 100 stars, so the new sample needs a live response.
 
 ```sh
 datalad run \
