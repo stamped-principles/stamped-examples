@@ -95,7 +95,11 @@ def evaluate_shell_script(example):
 
 
 def pytest_runtest_logreport(report):
-    if report.when != "call" or os.environ.get("GITHUB_ACTIONS") != "true":
+    if (
+        report.when != "call"
+        or not report.nodeid.startswith("content/examples/")
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+    ):
         return
     for line in report.capstderr.splitlines():
         if line.startswith("Gaia archive unavailable ("):
